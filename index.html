@@ -1,0 +1,319 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="UTF-8"/><meta name="viewport" content="width=device-width,initial-scale=1.0"/>
+<title>العقل المدبر</title>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
+<style>
+*{box-sizing:border-box;margin:0;padding:0}
+body{font-family:'Segoe UI',sans-serif;background:#060D17;color:#E8F0F7;direction:rtl;min-height:100vh}
+::-webkit-scrollbar{width:4px}::-webkit-scrollbar-thumb{background:rgba(255,255,255,.1);border-radius:4px}
+input,textarea{outline:none;transition:border-color .2s}
+input:focus,textarea:focus{border-color:rgba(0,188,212,.5)!important}
+@keyframes spin{from{transform:rotate(0)}to{transform:rotate(360deg)}}
+@keyframes float{0%,100%{transform:translateY(0)}50%{transform:translateY(-10px)}}
+@keyframes glow{0%,100%{box-shadow:0 0 10px rgba(249,168,37,.25)}50%{box-shadow:0 0 24px rgba(249,168,37,.6)}}
+@keyframes fadeUp{from{opacity:0;transform:translateY(8px)}to{opacity:1;transform:none}}
+.card{background:rgba(255,255,255,.04);border:1px solid rgba(255,255,255,.08);border-radius:14px;padding:1rem}
+.tab{padding:11px 16px;border:none;background:transparent;cursor:pointer;font-size:12px;font-weight:700;color:#546E7A;border-bottom:2px solid transparent;transition:all .2s;font-family:inherit}
+.tab.on{color:#00BCD4;border-bottom-color:#00BCD4}
+</style>
+</head>
+<body><div id="app"></div>
+<script>
+// ── الوكلاء ──────────────────────────────────────────────────
+const AG=[
+  {id:0,i:"🌍",n:"وكيل السوق",c:"#00BCD4",b:"rgba(0,188,212,.12)",
+   s:`أنت وكيل تحليل السوق. أرجع JSON فقط:
+{"score":75,"findings":["نتيجة 1","نتيجة 2","نتيجة 3"],"opportunity":"الفرصة الأكبر","threat":"التهديد الأكبر"}`},
+  {id:1,i:"💰",n:"وكيل المالية",c:"#4FC3F7",b:"rgba(79,195,247,.12)",
+   s:`أنت وكيل مالي. أرجع JSON فقط:
+{"score":70,"findings":["تحليل 1","تحليل 2","تحليل 3"],"strength":"نقطة القوة","weakness":"نقطة الضعف"}`},
+  {id:2,i:"📦",n:"وكيل المخزون",c:"#A5D6A7",b:"rgba(165,214,167,.12)",
+   s:`أنت وكيل مخزون. أرجع JSON فقط:
+{"score":60,"findings":["ملاحظة 1","ملاحظة 2","ملاحظة 3"],"urgent":"إجراء عاجل","risk":"أكبر خطر"}`},
+  {id:3,i:"👥",n:"وكيل العملاء",c:"#CE93D8",b:"rgba(206,147,216,.12)",
+   s:`أنت وكيل عملاء. أرجع JSON فقط:
+{"score":72,"findings":["تحليل 1","تحليل 2","تحليل 3"],"positive":"نقطة إيجابية","gap":"أكبر فجوة"}`},
+  {id:4,i:"⚠️",n:"وكيل المخاطر",c:"#FF8A65",b:"rgba(255,138,101,.12)",
+   s:`أنت وكيل مخاطر. أرجع JSON فقط:
+{"score":45,"findings":["خطر 1","خطر 2","خطر 3"],"critical":"الخطر الأكبر","mitigation":"الحل الوقائي"}`},
+  {id:5,i:"📣",n:"وكيل التسويق",c:"#F48FB1",b:"rgba(244,143,177,.12)",
+   s:`أنت وكيل تسويق. أرجع JSON فقط:
+{"score":65,"findings":["تحليل 1","تحليل 2","تحليل 3"],"best_channel":"أفضل قناة","action":"توصية فورية"}`},
+  {id:6,i:"👔",n:"وكيل الموارد",c:"#FFD54F",b:"rgba(255,213,79,.12)",
+   s:`أنت وكيل موارد بشرية. أرجع JSON فقط:
+{"score":68,"findings":["ملاحظة 1","ملاحظة 2","ملاحظة 3"],"talent":"الموظف الأبرز","retention_risk":"خطر الاستقالة"}`},
+];
+
+const MS=`أنت العقل المدبر. اقرأ مخرجات 7 وكلاء وأصدر قرارات استراتيجية. أرجع JSON فقط:
+{"overall_score":71,"executive_summary":"ملخص 3-4 جمل يصف الوضع الفعلي","dashboard":{"financial_health":72,"market_position":65,"operational_efficiency":60,"customer_satisfaction":74,"team_health":66,"risk_level":45},"decisions":[{"rank":1,"priority":"عاجل","impact":"عالي","title":"عنوان القرار","rationale":"المبرر بالأدلة من مخرجات الوكلاء","action":"الإجراء المحدد","kpi":"مؤشر النجاح","source_agents":["وكيل المالية","وكيل المخاطر"]}],"top_opportunity":"أكبر فرصة","top_threat":"أكبر تهديد","next_48h":"الخطوة الفورية"}
+القرارات: 5-7 مرتبة. priority:عاجل/مهم/تحسين. impact:عالي/متوسط/منخفض.`;
+
+// ── State ─────────────────────────────────────────────────────
+let S={sc:'in',ft:'',fn:'',info:{name:'',sector:'',city:'',ch:''},as:{},ad:{},ms:'idle',md:null,log:[],tab:'log',votes:{}};
+
+// ── API — يمر عبر /api/chat على Vercel ───────────────────────
+async function ai(system,user){
+  const key=document.getElementById('ki')?.value?.trim();
+  if(!key) throw new Error('المفتاح فارغ');
+  const r=await fetch('/api/chat',{
+    method:'POST',
+    headers:{'Content-Type':'application/json'},
+    body:JSON.stringify({system,user,apiKey:key})
+  });
+  const d=await r.json();
+  if(d.error) throw new Error(d.error.message);
+  const t=d.content?.[0]?.text||'';
+  const m=t.match(/\{[\s\S]*\}/);
+  if(!m) throw new Error('لم يرجع JSON صحيح');
+  return JSON.parse(m[0]);
+}
+
+function log(i,m,c='#546E7A'){
+  const t=new Date().toLocaleTimeString('ar-SA',{hour:'2-digit',minute:'2-digit',second:'2-digit'});
+  S.log.push({t,i,m,c});render();
+  setTimeout(()=>{const b=document.getElementById('lb');if(b)b.scrollTop=b.scrollHeight;},50);
+}
+
+// ── Pipeline ──────────────────────────────────────────────────
+async function run(){
+  const key=document.getElementById('ki')?.value?.trim();
+  if(!key||!key.startsWith('sk-ant-')){alert('⚠️ مفتاح API غير صحيح\nيجب أن يبدأ بـ sk-ant-');return;}
+  S={...S,sc:'run',log:[],ad:{},as:{},md:null,ms:'idle',votes:{},tab:'log'};render();
+
+  const base=[
+    S.ft?`بيانات الملف:\n${S.ft}`:'',
+    `الشركة: ${S.info.name||'شركة تجارية'}`,
+    `القطاع: ${S.info.sector||'تجارة تجزئة'}`,
+    `المدينة: ${S.info.city||'الرياض'}`,
+    `التحدي: ${S.info.ch||'غير محدد'}`,
+  ].filter(Boolean).join('\n');
+
+  log('🚀','انطلق نظام العقل المدبر...','#00BCD4');
+
+  // 7 وكلاء بالتسلسل
+  const col={};
+  for(const ag of AG){
+    S.as[ag.id]='running';render();
+    log(ag.i,`${ag.n} يحلل البيانات...`,ag.c);
+    try{
+      const r=await ai(ag.s,base);
+      col[ag.id]=r; S.ad[ag.id]=r; S.as[ag.id]='done';
+      log(ag.i,`${ag.n} ✅  ${r.score}/100`,ag.c);
+    }catch(e){
+      col[ag.id]=null; S.as[ag.id]='error';
+      log(ag.i,`${ag.n} ⚠️  ${e.message?.slice(0,70)}`,'#F44336');
+    }
+    await new Promise(r=>setTimeout(r,400));
+  }
+
+  log('─','──────────────────────────────','#263238');
+  log('🧠','جميع الوكلاء انتهوا — العقل المدبر يقرأ الـ 7 مخرجات ويحلل...','#F9A825');
+  S.ms='running'; render();
+
+  const mi=base+'\n\n'+'═'.repeat(50)+'\nمخرجات الوكلاء السبعة:\n\n'+
+    AG.map(ag=>`【${ag.n}】:\n${col[ag.id]?JSON.stringify(col[ag.id],null,2):'لا بيانات'}`).join('\n\n');
+
+  try{
+    const m=await ai(MS,mi);
+    S.md=m; S.ms='done';
+    log('🧠',`العقل المدبر ✅  أصدر ${m.decisions?.length||0} قرارات — النتيجة الإجمالية: ${m.overall_score}/100`,'#F9A825');
+    S.tab='decisions';
+  }catch(e){
+    S.ms='error';
+    log('🧠',`العقل المدبر ⚠️  ${e.message?.slice(0,80)}`,'#F44336');
+  }
+  S.sc='report'; render();
+}
+
+function readXL(inp){
+  const f=inp.files[0]; if(!f) return;
+  S.fn=f.name;
+  const r=new FileReader();
+  r.onload=ev=>{
+    const wb=XLSX.read(ev.target.result,{type:'binary'});
+    let txt='';
+    wb.SheetNames.forEach(n=>{
+      const ws=wb.Sheets[n];
+      const rows=XLSX.utils.sheet_to_json(ws,{header:1});
+      const s=rows.slice(0,40).map(r=>r.filter(x=>x!==undefined&&x!=='').join(' | ')).filter(Boolean).join('\n');
+      if(s) txt+=`\n[${n}]:\n${s}\n`;
+    });
+    S.ft=txt; render();
+  };
+  r.readAsBinaryString(f);
+}
+
+// ── Helpers ───────────────────────────────────────────────────
+function ring(v,col,sz=60){
+  const r=sz/2-5,c=2*Math.PI*r,d=((v||0)/100)*c;
+  return `<svg width="${sz}" height="${sz}" style="transform:rotate(-90deg)"><circle cx="${sz/2}" cy="${sz/2}" r="${r}" fill="none" stroke="rgba(255,255,255,.06)" stroke-width="5"/><circle cx="${sz/2}" cy="${sz/2}" r="${r}" fill="none" stroke="${col}" stroke-width="5" stroke-dasharray="${d} ${c}" stroke-linecap="round" style="transition:stroke-dasharray 1.2s ease"/><text x="${sz/2}" y="${sz/2+1}" text-anchor="middle" dominant-baseline="middle" fill="${col}" font-size="${sz/4.2}" font-weight="800" font-family="Arial" transform="rotate(90,${sz/2},${sz/2})">${v||0}</text></svg>`;
+}
+function bar(l,v,c){const p=Math.min(100,v||0);return `<div style="margin-bottom:9px"><div style="display:flex;justify-content:space-between;font-size:11px;margin-bottom:3px"><span style="color:#546E7A">${l}</span><span style="color:${c};font-weight:700">${p}</span></div><div style="height:5px;background:rgba(255,255,255,.05);border-radius:3px;overflow:hidden"><div style="height:100%;width:${p}%;background:${c};border-radius:3px;transition:width 1.2s ease"></div></div></div>`;}
+const sp=()=>`<div style="width:12px;height:12px;border:2px solid #F9A825;border-top-color:transparent;border-radius:50%;animation:spin .7s linear infinite"></div>`;
+
+function pipeHTML(){
+  let h='';
+  AG.forEach((ag,i)=>{
+    const st=S.as[ag.id]||'idle',res=S.ad[ag.id];
+    h+=`<div style="display:flex;align-items:center;gap:8px;padding:7px 5px;border-radius:9px;background:${st==='running'?'rgba(255,255,255,.04)':'transparent'}">
+      <div style="display:flex;flex-direction:column;align-items:center;flex-shrink:0">
+        <div style="width:26px;height:26px;border-radius:8px;background:${ag.b};display:flex;align-items:center;justify-content:center;font-size:13px;border:2px solid ${st==='done'?ag.c:st==='running'?'#F9A825':'transparent'}">${st==='running'?sp():ag.i}</div>
+        ${i<AG.length-1?`<div style="width:1px;height:10px;background:${st==='done'?ag.c:'rgba(255,255,255,.08)'};margin:2px 0"></div>`:''}
+      </div>
+      <div style="flex:1"><div style="font-size:11px;font-weight:600;color:${st==='done'?'#E8F0F7':'#546E7A'}">${ag.n}</div>
+        ${res?`<div style="height:3px;background:rgba(255,255,255,.05);border-radius:2px;margin-top:3px;overflow:hidden"><div style="height:100%;width:${res.score||0}%;background:${ag.c};border-radius:2px;transition:width 1s ease"></div></div>`:''}</div>
+      <div style="font-size:10px;font-weight:700;padding:2px 6px;border-radius:6px;background:${st==='running'?'rgba(249,168,37,.2)':st==='done'?'rgba(0,200,83,.12)':'rgba(255,255,255,.04)'};color:${st==='running'?'#F9A825':st==='done'?'#00C853':'#546E7A'}">${st==='running'?'⚡':st==='done'?(res?.score||'✓'):'—'}</div>
+    </div>`;
+  });
+  const mst=S.ms,md=S.md;
+  h+=`<div style="display:flex;justify-content:center;margin:3px 0"><div style="width:1px;height:14px;background:${mst!=='idle'?'#F9A825':'rgba(255,255,255,.08)'};transition:background .5s"></div></div>
+  <div style="display:flex;align-items:center;gap:8px;padding:8px;border-radius:9px;border:1px solid ${mst==='done'?'rgba(249,168,37,.3)':mst==='running'?'rgba(249,168,37,.15)':'transparent'};background:${mst==='done'?'rgba(249,168,37,.08)':mst==='running'?'rgba(249,168,37,.05)':'transparent'};${mst==='running'?'animation:glow 1.5s infinite':''}">
+    <div style="width:26px;height:26px;border-radius:8px;background:rgba(249,168,37,.15);display:flex;align-items:center;justify-content:center;font-size:14px">${mst==='running'?sp():'🧠'}</div>
+    <div style="flex:1"><div style="font-size:11px;font-weight:700;color:#F9A825">العقل المدبر</div><div style="font-size:9px;color:#546E7A">يقرأ الـ 7 مخرجات</div></div>
+    <div style="font-size:10px;font-weight:700;padding:2px 6px;border-radius:6px;background:${mst==='done'?'rgba(249,168,37,.2)':'rgba(255,255,255,.04)'};color:${mst==='done'?'#F9A825':'#546E7A'}">${mst==='done'?(md?.overall_score||'✓'):mst==='running'?'⚡':'—'}</div>
+  </div>`;
+  return h;
+}
+
+function decHTML(){
+  const md=S.md;
+  if(!md) return `<div style="display:flex;flex-direction:column;align-items:center;justify-content:center;height:420px;gap:10px;color:#546E7A;text-align:center"><div style="font-size:36px;opacity:.15">🎯</div><div style="font-size:14px;font-weight:600">${S.ms==='running'?'🧠 العقل المدبر يحلل مخرجات الوكلاء...':S.ms==='error'?'⚠️ خطأ — راجع السجل':'انتظر اكتمال الوكلاء...'}</div></div>`;
+  const decs=md.decisions||[],appr=Object.values(S.votes).filter(v=>v===true).length;
+  let h='';
+  if(md.next_48h)h+=`<div style="background:rgba(249,168,37,.08);border:1px solid rgba(249,168,37,.25);border-radius:12px;padding:.9rem;margin-bottom:14px;display:flex;align-items:center;gap:10px"><div style="font-size:22px">⚡</div><div><div style="font-size:10px;color:#F9A825;font-weight:700;margin-bottom:2px">الخطوة الأولى خلال 48 ساعة</div><div style="font-size:13px;color:#E8F0F7;font-weight:600">${md.next_48h}</div></div></div>`;
+  h+=`<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px"><div style="font-size:11px;color:#546E7A">${decs.length} قرار من العقل المدبر</div>${appr>0?`<div style="background:rgba(0,200,83,.1);border:1px solid rgba(0,200,83,.25);color:#00C853;padding:3px 10px;border-radius:10px;font-size:11px;font-weight:700">✅ ${appr} موافق</div>`:''}</div>`;
+  decs.forEach((d,i)=>{
+    const v=S.votes[i],pc=d.priority==='عاجل'?'#F44336':d.priority==='مهم'?'#F9A825':'#00C853',ic=d.impact==='عالي'?'#F44336':d.impact==='متوسط'?'#F9A825':'#00C853';
+    h+=`<div style="background:rgba(0,0,0,.22);border-radius:12px;padding:1rem;margin-bottom:10px;border-right:3px solid ${pc};border:1px solid ${v===true?'#00C853':'rgba(255,255,255,.08)'};opacity:${v===false?.4:1};animation:fadeUp .4s ease">
+      <div style="display:flex;align-items:center;gap:6px;margin-bottom:8px;flex-wrap:wrap">
+        <span style="font-size:12px;font-weight:800;color:#546E7A">#${d.rank}</span>
+        <span style="font-size:10px;font-weight:700;padding:2px 8px;border-radius:6px;color:${pc};background:${pc}22">${d.priority}</span>
+        <span style="font-size:10px;font-weight:700;padding:2px 8px;border-radius:6px;color:${ic};background:rgba(255,255,255,.05)">تأثير ${d.impact}</span>
+        <span style="font-size:14px;font-weight:700;color:#E8F0F7;flex:1">${d.title}</span></div>
+      <div style="font-size:12px;color:#8B9CAE;line-height:1.75;margin-bottom:8px">${d.rationale}</div>
+      <div style="background:rgba(0,188,212,.07);border:1px solid rgba(0,188,212,.15);border-radius:8px;padding:8px 10px;font-size:11px;color:#00BCD4;margin-bottom:6px">⚡ ${d.action}</div>
+      <div style="font-size:10px;color:#37474F;margin-bottom:8px">🎯 ${d.kpi}${d.source_agents?' | 📌 '+(Array.isArray(d.source_agents)?d.source_agents.join('، '):d.source_agents):''}</div>
+      ${v===undefined?`<div style="display:flex;gap:8px">
+        <button onclick="vote(${i},true)" style="flex:1;padding:9px;border:1px solid rgba(0,200,83,.3);border-radius:8px;background:rgba(0,200,83,.1);color:#00C853;font-size:12px;font-weight:700;cursor:pointer">✅ موافقة وتنفيذ</button>
+        <button onclick="vote(${i},false)" style="flex:1;padding:9px;border:1px solid rgba(255,255,255,.08);border-radius:8px;background:rgba(255,255,255,.03);color:#546E7A;font-size:12px;font-weight:700;cursor:pointer">⏸ تأجيل</button></div>`:
+      v===true?`<div style="background:rgba(0,200,83,.07);border:1px solid rgba(0,200,83,.2);border-radius:8px;padding:7px;font-size:11px;color:#00C853;font-weight:700;text-align:center">✅ تم تسجيل القرار</div>`:
+      `<div style="background:rgba(255,255,255,.02);border:1px solid rgba(255,255,255,.06);border-radius:8px;padding:7px;font-size:11px;color:#546E7A;text-align:center">⏸ مؤجّل</div>`}
+    </div>`;
+  });
+  if(md.top_opportunity||md.top_threat)h+=`<div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:6px">
+    <div style="background:rgba(0,200,83,.06);border:1px solid rgba(0,200,83,.18);border-radius:12px;padding:.85rem"><div style="font-size:10px;color:#00C853;font-weight:700;margin-bottom:4px">🚀 أكبر فرصة</div><div style="font-size:11px;color:#90A4AE;line-height:1.6">${md.top_opportunity||''}</div></div>
+    <div style="background:rgba(244,67,54,.06);border:1px solid rgba(244,67,54,.18);border-radius:12px;padding:.85rem"><div style="font-size:10px;color:#F44336;font-weight:700;margin-bottom:4px">⚠️ أكبر تهديد</div><div style="font-size:11px;color:#90A4AE;line-height:1.6">${md.top_threat||''}</div></div></div>`;
+  return h;
+}
+
+function agHTML(){
+  if(!Object.keys(S.ad).length) return `<div style="display:flex;align-items:center;justify-content:center;height:420px;color:#546E7A;flex-direction:column;gap:8px"><div style="font-size:28px;opacity:.2">⏳</div><div>الوكلاء يعملون...</div></div>`;
+  return AG.map(ag=>{
+    const res=S.ad[ag.id]; if(!res) return '';
+    const ex=Object.entries(res).filter(([k])=>!['findings','score'].includes(k));
+    return `<div style="background:rgba(0,0,0,.18);border:1px solid ${ag.c}22;border-right:3px solid ${ag.c};border-radius:12px;padding:1rem;margin-bottom:10px;animation:fadeUp .4s ease">
+      <div style="display:flex;align-items:center;gap:8px;margin-bottom:10px">
+        <div style="width:32px;height:32px;border-radius:9px;background:${ag.b};display:flex;align-items:center;justify-content:center;font-size:16px">${ag.i}</div>
+        <div style="flex:1"><div style="font-size:13px;font-weight:700;color:${ag.c}">${ag.n}</div></div>${ring(res.score||0,ag.c,48)}</div>
+      ${(res.findings||[]).map(f=>`<div style="display:flex;gap:6px;font-size:11px;color:#8B9CAE;line-height:1.6;margin-bottom:5px;padding-right:8px;border-right:2px solid ${ag.c}33"><span style="color:${ag.c}">•</span>${f}</div>`).join('')}
+      <div style="display:grid;grid-template-columns:1fr 1fr;gap:6px;margin-top:8px">${ex.map(([k,v])=>`<div style="background:rgba(0,0,0,.2);border-radius:8px;padding:7px 9px"><div style="font-size:9px;color:${ag.c};font-weight:700;margin-bottom:2px">${k}</div><div style="font-size:11px;color:#90A4AE">${v}</div></div>`).join('')}</div></div>`;
+  }).join('');
+}
+
+// ── Render ────────────────────────────────────────────────────
+function render(){
+  const md=S.md,decs=md?.decisions||[],db=md?.dashboard||{};
+  const appr=Object.values(S.votes).filter(v=>v===true).length;
+
+  if(S.sc==='in'){
+    document.getElementById('app').innerHTML=`
+<div style="position:fixed;inset:0;pointer-events:none;background:radial-gradient(ellipse 70% 50% at 15% 15%,rgba(0,188,212,.12) 0%,transparent 60%)"></div>
+<div style="background:rgba(6,13,23,.97);border-bottom:1px solid rgba(255,255,255,.08);padding:0 1.5rem;height:56px;display:flex;align-items:center;justify-content:space-between;position:sticky;top:0;z-index:100;backdrop-filter:blur(20px)">
+  <div style="display:flex;align-items:center;gap:10px">
+    <div style="width:36px;height:36px;border-radius:10px;background:linear-gradient(135deg,#1565C0,#00BCD4);display:flex;align-items:center;justify-content:center;font-size:18px;box-shadow:0 0 20px rgba(0,188,212,.3)">🧠</div>
+    <div><div style="font-weight:800;font-size:14px">العقل المدبر</div><div style="font-size:10px;color:#546E7A">7 وكلاء ← عقل مدبر ← قرارات نهائية</div></div></div>
+  <div style="display:flex;gap:5px">${AG.map(a=>`<div title="${a.n}" style="width:26px;height:26px;border-radius:7px;background:${a.b};display:flex;align-items:center;justify-content:center;font-size:13px">${a.i}</div>`).join('')}<div style="width:26px;height:26px;border-radius:7px;background:rgba(249,168,37,.15);display:flex;align-items:center;justify-content:center">🧠</div></div></div>
+
+<div style="max-width:680px;margin:0 auto;padding:2rem 1.25rem;position:relative;z-index:1">
+  <div style="text-align:center;margin-bottom:2.5rem">
+    <div style="font-size:56px;animation:float 3s ease-in-out infinite;margin-bottom:16px">🧠</div>
+    <div style="display:inline-block;background:rgba(0,188,212,.1);border:1px solid rgba(0,188,212,.25);border-radius:20px;padding:5px 16px;font-size:11px;color:#00BCD4;font-weight:700;margin-bottom:14px">AGENTIC AI • 7 وكلاء + عقل مدبر</div>
+    <h1 style="font-size:34px;font-weight:900;margin-bottom:10px;background:linear-gradient(135deg,#E8F0F7,#00BCD4);-webkit-background-clip:text;-webkit-text-fill-color:transparent">العقل المدبر لشركتك</h1>
+    <p style="color:#546E7A;font-size:13px;line-height:1.8;max-width:480px;margin:0 auto">ارفع ملف Excel ← 7 وكلاء يحللون ← العقل المدبر يصدر قرارات نهائية</p></div>
+
+  <div class="card" style="margin-bottom:12px">
+    <div style="font-size:10px;color:#F9A825;font-weight:700;margin-bottom:8px">🔑 مفتاح Anthropic API</div>
+    <input id="ki" type="password" placeholder="sk-ant-api03-..." style="width:100%;background:rgba(0,0,0,.25);border:1px solid rgba(255,255,255,.08);border-radius:8px;padding:9px 11px;color:#E8F0F7;font-size:13px;font-family:monospace"/>
+    <div style="font-size:10px;color:#37474F;margin-top:5px">من console.anthropic.com — مجاني ($5 رصيد يكفي 1500+ تحليل)</div></div>
+
+  <div onclick="document.getElementById('fi').click()" style="background:${S.ft?'rgba(0,200,83,.08)':'rgba(255,255,255,.04)'};border:2px dashed ${S.ft?'rgba(0,200,83,.4)':'rgba(255,255,255,.08)'};border-radius:16px;padding:1.75rem;margin-bottom:12px;text-align:center;cursor:pointer;transition:all .3s">
+    <input id="fi" type="file" accept=".xlsx,.xls,.csv" style="display:none" onchange="readXL(this)"/>
+    <div style="font-size:32px;margin-bottom:8px">${S.ft?'✅':'📊'}</div>
+    ${S.ft?`<div style="font-size:14px;font-weight:700;color:#00C853">${S.fn}</div><div style="font-size:12px;color:#546E7A;margin-top:3px">تم قراءة الملف ✓</div>`:
+    `<div style="font-size:14px;font-weight:600;color:#546E7A">ارفع ملف Excel أو CSV</div><div style="font-size:11px;color:#37474F;margin-top:3px">اضغط هنا</div>`}</div>
+
+  <div class="card" style="margin-bottom:10px">
+    <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-bottom:10px">
+      ${[['name','اسم الشركة','شركة النجاح'],['sector','القطاع','تجارة تجزئة'],['city','المدينة','الرياض']].map(([k,l,p])=>`<div><div style="font-size:10px;color:#546E7A;margin-bottom:4px">${l}</div><input placeholder="${p}" value="${S.info[k]}" oninput="S.info['${k}']=this.value" style="width:100%;background:rgba(0,0,0,.25);border:1px solid rgba(255,255,255,.08);border-radius:8px;padding:9px 11px;color:#E8F0F7;font-size:13px;font-family:inherit"/></div>`).join('')}</div>
+    <div style="font-size:10px;color:#546E7A;margin-bottom:4px">🎯 أكبر تحدٍّ</div>
+    <textarea placeholder="مثال: تكلفة اكتساب العملاء مرتفعة..." rows="2" oninput="S.info.ch=this.value" style="width:100%;background:rgba(0,0,0,.25);border:1px solid rgba(255,255,255,.08);border-radius:8px;padding:9px 11px;color:#E8F0F7;font-size:13px;font-family:inherit;resize:none">${S.info.ch}</textarea></div>
+
+  <button onclick="run()" style="width:100%;padding:15px;border:none;border-radius:14px;cursor:pointer;font-size:16px;font-weight:800;background:linear-gradient(135deg,#1565C0,#00BCD4);color:white;box-shadow:0 8px 28px rgba(0,188,212,.3);font-family:inherit">🧠 أطلق العقل المدبر ←</button>
+</div>`;
+    return;
+  }
+
+  // Report screen
+  const dc=Object.values(S.as).filter(x=>x==='done').length;
+  document.getElementById('app').innerHTML=`
+<div style="position:fixed;inset:0;pointer-events:none;background:radial-gradient(ellipse 60% 40% at 10% 10%,rgba(0,150,200,.07) 0%,transparent 60%)"></div>
+<div style="background:rgba(6,13,23,.97);border-bottom:1px solid rgba(255,255,255,.08);padding:0 1.25rem;height:52px;display:flex;align-items:center;justify-content:space-between;position:sticky;top:0;z-index:100;backdrop-filter:blur(20px)">
+  <div style="display:flex;align-items:center;gap:10px">
+    <div style="width:32px;height:32px;border-radius:9px;background:linear-gradient(135deg,#1565C0,#00BCD4);display:flex;align-items:center;justify-content:center;font-size:15px">🧠</div>
+    <div><div style="font-weight:800;font-size:13px">العقل المدبر — ${S.info.name||'شركتك'}</div>
+    <div style="font-size:10px;color:#546E7A">${S.ms==='done'?`${decs.length} قرار • ${md?.overall_score}/100`:S.ms==='running'?'🧠 يحلل مخرجات الوكلاء...':`الوكلاء: ${dc}/${AG.length}`}</div></div></div>
+  <div style="display:flex;gap:8px;align-items:center">
+    ${S.ms==='running'?`<div style="font-size:11px;color:#F9A825;font-weight:700;display:flex;align-items:center;gap:5px">${sp()}العقل المدبر يعمل</div>`:''}
+    ${S.ms==='done'?`<div style="background:rgba(0,200,83,.12);border:1px solid rgba(0,200,83,.25);color:#00C853;padding:3px 10px;border-radius:20px;font-size:11px;font-weight:700">✅ اكتمل</div>`:''}
+    <button onclick="reset()" style="background:rgba(255,255,255,.05);border:1px solid rgba(255,255,255,.08);color:#546E7A;border-radius:7px;padding:4px 10px;font-size:11px;cursor:pointer">🔄 جديد</button></div></div>
+
+<div style="display:grid;grid-template-columns:252px 1fr;gap:12px;padding:12px;max-width:1400px;margin:0 auto;position:relative;z-index:1">
+  <div style="display:flex;flex-direction:column;gap:10px">
+    <div class="card" style="${md?'background:rgba(249,168,37,.06);border-color:rgba(249,168,37,.25)':''}${S.ms==='running'?';animation:glow 1.5s infinite':''}">
+      <div style="font-size:10px;font-weight:700;color:#F9A825;letter-spacing:.1em;margin-bottom:8px;text-align:center">🧠 العقل المدبر</div>
+      ${md?`<div style="text-align:center">${ring(md.overall_score||0,'#F9A825',80)}</div><div style="font-size:11px;color:#90A4AE;margin-top:8px;line-height:1.7">${md.executive_summary||''}</div>`:
+      `<div style="padding:1.5rem 0;color:#546E7A;font-size:12px;text-align:center">${S.ms==='running'?'🧠 يحلل...':'ينتظر الوكلاء...'}</div>`}</div>
+
+    <div class="card"><div style="font-size:10px;font-weight:700;color:#00BCD4;letter-spacing:.1em;margin-bottom:10px">⛓ سلسلة التحليل</div>${pipeHTML()}</div>
+
+    ${md&&Object.keys(db).length?`<div class="card"><div style="font-size:10px;font-weight:700;color:#CE93D8;letter-spacing:.1em;margin-bottom:10px">📊 مؤشرات الأداء</div>
+      ${[['الصحة المالية',db.financial_health,'#00C853'],['الموقع التنافسي',db.market_position,'#00BCD4'],['الكفاءة التشغيلية',db.operational_efficiency,'#F9A825'],['رضا العملاء',db.customer_satisfaction,'#CE93D8'],['صحة الفريق',db.team_health,'#FFD54F'],['مستوى الأمان',db.risk_level,'#F44336']].map(([l,v,c])=>bar(l,v,c)).join('')}</div>`:''}
+
+    ${md?`<div style="display:flex;flex-direction:column;gap:8px">
+      ${md.top_opportunity?`<div style="background:rgba(0,200,83,.06);border:1px solid rgba(0,200,83,.18);border-radius:12px;padding:.85rem"><div style="font-size:10px;color:#00C853;font-weight:700;margin-bottom:4px">🚀 أكبر فرصة</div><div style="font-size:11px;color:#90A4AE;line-height:1.6">${md.top_opportunity}</div></div>`:''}
+      ${md.top_threat?`<div style="background:rgba(244,67,54,.06);border:1px solid rgba(244,67,54,.18);border-radius:12px;padding:.85rem"><div style="font-size:10px;color:#F44336;font-weight:700;margin-bottom:4px">⚠️ أكبر تهديد</div><div style="font-size:11px;color:#90A4AE;line-height:1.6">${md.top_threat}</div></div>`:''}
+    </div>`:''}
+  </div>
+
+  <div style="display:flex;flex-direction:column;gap:10px">
+    <div class="card" style="padding:0;overflow:hidden">
+      <div style="display:flex;background:rgba(0,0,0,.2);border-bottom:1px solid rgba(255,255,255,.08)">
+        ${[['log','📡 السجل'],['decisions',`🎯 قرارات العقل المدبر${decs.length>0?' ('+decs.length+')':''}`],['agents','🔬 الوكلاء']].map(([id,lbl])=>`<button class="tab ${S.tab===id?'on':''}" onclick="setTab('${id}')">${lbl}</button>`).join('')}</div>
+      <div style="height:500px;overflow-y:auto;padding:14px" ${S.tab==='log'?'id="lb"':''}>
+        ${S.tab==='log'?S.log.map(l=>`<div style="display:flex;gap:8px;align-items:flex-start;padding:5px 0;border-bottom:1px solid rgba(255,255,255,.025)"><span style="font-size:9px;color:#1C2733;white-space:nowrap;padding-top:2px;font-family:monospace">${l.t}</span><span style="font-size:14px;flex-shrink:0">${l.i}</span><span style="font-size:12px;color:${l.c};line-height:1.5">${l.m}</span></div>`).join(''):
+        S.tab==='decisions'?decHTML():agHTML()}
+      </div></div>
+
+    ${S.ms==='done'?`<div style="display:grid;grid-template-columns:repeat(4,1fr);gap:10px">${[['🤖','7','وكيل متخصص','#00BCD4'],['🧠',md?.overall_score||0,'نتيجة العقل المدبر','#F9A825'],['🎯',decs.length,'قرار نهائي','#00C853'],['✅',appr,'قرار موافق','#CE93D8']].map(([ic,n,l,c])=>`<div class="card" style="text-align:center;border-top:3px solid ${c}"><div style="font-size:20px;margin-bottom:3px">${ic}</div><div style="font-size:22px;font-weight:900;color:${c}">${n}</div><div style="font-size:10px;color:#546E7A;margin-top:2px">${l}</div></div>`).join('')}</div>`:''}
+  </div></div>`;
+}
+
+function setTab(t){S.tab=t;render();}
+function vote(i,v){S.votes[i]=v;render();}
+function reset(){S={sc:'in',ft:'',fn:'',info:{name:'',sector:'',city:'',ch:''},as:{},ad:{},ms:'idle',md:null,log:[],tab:'log',votes:{}};render();}
+render();
+</script>
+</body>
+</html>
